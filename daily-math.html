@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>每日乘除練習</title>
+<style>
+:root{font-family:system-ui,"Microsoft JhengHei",sans-serif;color:#172c3c;background:#eef5f4;line-height:1.55}*{box-sizing:border-box}body{margin:0}header{background:#103c43;color:white;padding:24px max(20px,calc((100% - 1000px)/2));border-bottom:5px solid #f4bd58}h1{margin:0;font-size:clamp(29px,5vw,42px);white-space:nowrap}header p{margin:5px 0 0;color:#d4ebe9;white-space:nowrap}main{max-width:1040px;margin:auto;padding:20px;display:grid;grid-template-columns:235px minmax(0,1fr);gap:18px;align-items:start}.panel{background:white;border:1px solid #cddfdd;border-radius:18px;padding:20px}h2,p{margin:0 0 12px}h2{font-size:21px}.meta{color:#426168}.nav{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:15px 0}button,input{font:inherit}button{border:1px solid #b9d0ce;border-radius:9px;background:white;color:#173c42;min-height:42px;padding:6px 12px;cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid #c87b00;outline-offset:2px}button:disabled{opacity:.45;cursor:default}.nav button{padding:0;font-size:14px}.nav button:nth-child(n+11){grid-column:span 2}.nav .done{background:#d6f0e7}.nav [aria-current=true]{background:#14675d;color:white}.primary{background:#14675d;color:white;border-color:#14675d;font-weight:700}.wide{width:100%}progress{width:100%;accent-color:#14675d}.question{font:700 clamp(29px,6vw,48px)/1.2 system-ui;margin:14px 0 18px;letter-spacing:.025em}.tag{display:inline-block;color:#16574e;background:#e1f2ec;border-radius:20px;padding:3px 12px;font-weight:650}.line,.answers,.tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.line{justify-content:space-between}.tools{margin:7px 0 10px}canvas{display:block;width:100%;aspect-ratio:2/1;min-height:215px;touch-action:none;border:1px solid #8db4b0;border-radius:10px;background:white;background-image:linear-gradient(#e6efef 1px,transparent 1px),linear-gradient(90deg,#e6efef 1px,transparent 1px);background-size:22px 22px;cursor:crosshair}.answers{margin:15px 0}.answers label{display:grid;gap:4px;font-weight:650}.answers label[hidden]{display:none}input{width:110px;padding:8px;border:1px solid #8db4b0;border-radius:8px}.result{padding:10px 12px;background:#fff1d5;border-radius:9px}.score{font-weight:800;font-size:23px;color:#14675d}.controls{margin-top:12px}#notice{color:#8b4b00;margin:8px 0 0} [hidden]{display:none!important}@media(max-width:670px){main{display:flex;flex-direction:column;padding:12px;gap:12px}main>.panel{width:100%;padding:14px}.nav{grid-template-columns:repeat(10,1fr);margin:8px 0}.nav button{min-height:36px}header{padding:16px}.meta{margin-bottom:4px}}
+</style>
+<header><h1>每日乘除練習</h1><p>先手寫直式，再填答案</p></header>
+<main>
+<aside class="panel">
+<h2>今日練習</h2><p class="meta">滿分 100 分 · 70 分及格</p><p id="date" class="meta"></p><p id="progressText"></p><progress id="progress" max="10" aria-label="完成題數"></progress>
+<nav class="nav" id="nav" aria-label="題號"></nav>
+<button id="submit" class="primary wide">交卷計分</button>
+<button id="bonus" class="primary wide" hidden>繼續補練</button>
+<p id="notice" role="status"></p><p id="score" class="score" hidden></p>
+</aside>
+<section class="panel" aria-label="題目與直式">
+<div class="line"><span id="kind" class="tag"></span><span id="counter" class="meta"></span></div>
+<h2 id="question" class="question"></h2>
+<div class="line"><strong>手寫直式</strong><span id="inkStatus" class="meta"></span></div>
+<div class="tools"><button id="undo">復原一筆</button><button id="clear">清空直式</button></div>
+<canvas id="paper" aria-label="直式書寫區，可使用滑鼠、觸控或觸控筆"></canvas>
+<div class="answers"><label><span id="answerLabel"></span><input id="answer" inputmode="numeric" autocomplete="off" maxlength="6"></label><label id="remainderField">餘數<input id="remainder" inputmode="numeric" autocomplete="off" maxlength="2" placeholder="整除填 0"></label></div>
+<p id="feedback" class="result" hidden></p>
+<div class="line controls"><button id="prev">上一題</button><button id="next" class="primary">下一題</button></div>
+</section>
+</main>
+<script>
+"use strict";
+function makeQuestions(day) {
+  let seed=2166136261;
+  for(const char of day) seed=Math.imul(seed^char.charCodeAt(0),16777619);
+  function pick(min,max){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    return min+Math.floor(seed/4294967296*(max-min+1));
+  }
+  const questions=[];
+  const singleDigitCount=pick(2,3);
+  for(const op of ["×","÷"]){
+    for(let i=0;i<5;i++){
+      let a,b;
+      do {a=pick(100,999);b=op==="÷"&&i<singleDigitCount?pick(2,9):pick(10,99);}
+      while(questions.some(q=>q.op===op&&q.a===a&&q.b===b));
+      questions.push({a,b,op});
+    }
+  }
+  for(let i=questions.length-1;i>0;i--){
+    const j=pick(0,i);
+    [questions[i],questions[j]]=[questions[j],questions[i]];
+  }
+  return questions;
+}
+function hasInk(entry){
+  return entry.strokes.some(stroke=>stroke.some(([x,y])=>Math.hypot(x-stroke[0][0],y-stroke[0][1])>=0.01));
+}
+function ready(entry,q){
+  return hasInk(entry)&&/^\d+$/.test(entry.answer)&&(q.op==="×"||/^\d+$/.test(entry.remainder));
+}
+function solution(q){
+  return q.op==="×"?[q.a*q.b,0]:[Math.floor(q.a/q.b),q.a%q.b];
+}
+function correct(entry,q){
+  const [value,rest]=solution(q);
+  return ready(entry,q)&&Number(entry.answer)===value&&(q.op==="×"||Number(entry.remainder)===rest);
+}
+const day=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+const dailyQuestions=makeQuestions(day);
+const key="daily-column-math-v2-"+day;
+const $=id=>document.getElementById(id);
+function blank(){return {answer:"",remainder:"",strokes:[]};}
+let state={index:0,graded:0,bonus:[],entries:dailyQuestions.map(blank)};
+try{const saved=JSON.parse(localStorage.getItem(key));if(saved?.entries?.length===10+saved.bonus?.length)state=saved;}catch{}
+const questions=dailyQuestions.concat(state.bonus);
+const locked=()=>state.index<state.graded;
+const score=()=>questions.slice(0,state.graded).filter((q,i)=>correct(state.entries[i],q)).length*10;
+const paper=$("paper"), ctx=paper.getContext("2d");
+let active=null;
+const entry=()=>state.entries[state.index];
+function save(){
+  try{localStorage.setItem(key,JSON.stringify(state));}
+  catch{$("notice").textContent="這個瀏覽器無法儲存進度，請保持本頁開啟。";}
+}
+function draw(){
+  const w=paper.width,h=paper.height;
+  ctx.clearRect(0,0,w,h);
+  ctx.strokeStyle="#164654";ctx.lineWidth=2.7*(devicePixelRatio||1);
+  ctx.lineCap="round";ctx.lineJoin="round";
+  for(const stroke of entry().strokes){
+    ctx.beginPath();
+    stroke.forEach(([x,y],i)=>i?ctx.lineTo(x*w,y*h):ctx.moveTo(x*w,y*h));
+    ctx.stroke();
+  }
+}
+function resize(){
+  const rect=paper.getBoundingClientRect(),dpr=devicePixelRatio||1;
+  paper.width=Math.round(rect.width*dpr);paper.height=Math.round(rect.height*dpr);draw();
+}
+function status(){
+  const completed=dailyQuestions.map((q,i)=>ready(state.entries[i],q));
+  const total=completed.filter(Boolean).length;
+  $("progress").value=total;
+  $("progressText").textContent="已完成 "+total+" / 10 題";
+  $("inkStatus").textContent=hasInk(entry())?"已有筆跡":"請寫下計算過程";
+  $("undo").disabled=$("clear").disabled=locked()||!entry().strokes.length;
+  $("nav").replaceChildren(...questions.map((q,i)=>{
+    const button=document.createElement("button");
+    button.textContent=i<10?i+1:"補"+(i-9);
+    button.classList.toggle("done",ready(state.entries[i],q));
+    button.setAttribute("aria-label","第 "+(i+1)+" 題"+(ready(state.entries[i],q)?"，已完成":"，待完成"));
+    button.setAttribute("aria-current",String(state.index===i));
+    button.onclick=()=>go(i);
+    return button;
+  }));
+}
+function render(){
+  const i=state.index,q=questions[i],division=q.op==="÷";
+  $("kind").textContent=division?(q.b<10?"三位數除以一位數":"三位數除以二位數"):"三位數乘以二位數";
+  $("counter").textContent=i<10?"第 "+(i+1)+" 題 / 共 10 題":"補練第 "+(i-9)+" 題";
+  $("question").textContent=q.a+" "+q.op+" "+q.b;
+  $("answerLabel").textContent=division?"商":"答案";
+  $("remainderField").hidden=!division;
+  $("answer").value=entry().answer;$("remainder").value=entry().remainder;
+  $("answer").readOnly=$("remainder").readOnly=locked();
+  $("prev").disabled=i===0;
+  const last=i===questions.length-1;
+  const passed=state.graded>0&&score()>=70;
+  $("next").textContent=last?(passed?"練習完成":state.graded===0?"交卷計分":locked()?"開始補練":"確認答案"):"下一題";
+  $("next").disabled=last&&passed;
+  $("submit").hidden=state.graded>0;
+  $("bonus").hidden=state.graded===0||passed;
+  $("score").hidden=state.graded===0;
+  $("score").textContent=score()+" / 100 分"+(passed?" · 已達標":"");
+  $("feedback").hidden=!locked();
+  if(locked()){
+    const [value,rest]=solution(q);
+    $("feedback").textContent=(correct(entry(),q)?"答對了 · 10 分":"答錯了 · 0 分")+"｜正確答案 "+value+(division?"，餘 "+rest:"");
+  }
+  status();draw();
+}
+function go(i){active=null;state.index=i;save();render();}
+function point(e){
+  const rect=paper.getBoundingClientRect();
+  return [Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width)),Math.max(0,Math.min(1,(e.clientY-rect.top)/rect.height))];
+}
+paper.onpointerdown=e=>{
+  if(locked()||active!==null||e.button!==0)return;
+  active=e.pointerId;paper.setPointerCapture(active);entry().strokes.push([point(e)]);
+};
+paper.onpointermove=e=>{
+  if(e.pointerId!==active)return;
+  entry().strokes.at(-1).push(point(e));draw();
+};
+function finish(e){
+  if(e.pointerId!==active)return;
+  if(e.type==="pointerup")entry().strokes.at(-1).push(point(e));
+  active=null;draw();save();status();
+}
+paper.onpointerup=paper.onpointercancel=paper.onlostpointercapture=finish;
+$("undo").onclick=()=>{entry().strokes.pop();save();status();draw();};
+$("clear").onclick=()=>{entry().strokes=[];save();status();draw();};
+for(const field of ["answer","remainder"]){
+  $(field).oninput=e=>{
+    const value=e.target.value.replace(/[０-９]/g,c=>String(c.charCodeAt(0)-65296)).replace(/[^0-9]/g,"");
+    e.target.value=entry()[field]=value;save();status();
+  };
+}
+function submit(){
+  const missing=questions.flatMap((q,i)=>ready(state.entries[i],q)?[]:[i]);
+  if(missing.length){
+    go(missing[0]);$("notice").textContent="請補齊第 "+missing.map(i=>i+1).join("、")+" 題的直式和答案。";return;
+  }
+  state.graded=10;
+  $("notice").textContent=score()>=70?"已達標，點題號查看批改。":"原分數已保留。選「繼續補練」，每答對一題加 10 分。";
+  go(0);
+}
+$("submit").onclick=submit;
+$("prev").onclick=()=>go(state.index-1);
+function openBonus(){
+  if(state.graded===0||score()>=70)return;
+  $("notice").textContent="";
+  if(questions.length===state.graded){
+    const op=state.bonus.length%2===0?"÷":"×";
+    const rand=(min,max)=>min+Math.floor(Math.random()*(max-min+1));
+    let q;
+    do {
+      const single=rand(0,1)===0;
+      q={op,a:rand(100,999),b:op==="÷"&&single?rand(2,9):rand(10,99)};
+    }while(questions.some(old=>old.op===q.op&&old.a===q.a&&old.b===q.b));
+    state.bonus.push(q);questions.push(q);state.entries.push(blank());
+  }
+  go(questions.length-1);
+}
+function gradeBonus(){
+  if(!ready(entry(),questions[state.index])){
+    $("notice").textContent="請寫出直式並填妥答案。";return;
+  }
+  state.graded++;
+  $("notice").textContent=score()>=70?"已達到 70 分，今日練習完成。":"可以查看本題批改，再繼續補練。";
+  save();render();
+}
+$("bonus").onclick=openBonus;
+$("next").onclick=()=>{
+  if(state.index<questions.length-1)go(state.index+1);
+  else if(state.graded===0)submit();
+  else if(locked())openBonus();
+  else gradeBonus();
+};
+$("date").textContent=day.replaceAll("-"," / ")+"（臺灣時間）";
+new ResizeObserver(resize).observe(paper);
+render();
+</script>
+</html>
